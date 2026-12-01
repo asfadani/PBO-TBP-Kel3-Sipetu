@@ -23,6 +23,9 @@ input:focus, select:focus { outline: none; border-color: #3b82f6; }
 .btn-danger { background: #dc2626; color: #fff; }
 .btn-ghost { background: transparent; color: #9ca3af; border: 1px solid #2d3343; }
 .btn-small { padding: 5px 10px; font-size: 12px; }
+.demo-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.btn-demo-fill { background: #e2e8f0; color: #1e293b; border: 1px solid #cbd5e1; }
+.btn-demo-fill:hover { background: #cbd5e1; }
 .btn-block { width: 100%; margin-top: 14px; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 
