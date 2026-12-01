@@ -530,4 +530,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-login').onclick = login;
   document.getElementById('password').onkeydown = (e) => { if (e.key === 'Enter') login(); };
   document.getElementById('enroll-code').onkeydown = (e) => { if (e.key === 'Enter') submitEnroll(); };
+  document.querySelectorAll('.btn-demo-fill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('username').value = btn.dataset.user || '';
+      document.getElementById('password').value = btn.dataset.pass || '';
+      document.getElementById('login-msg').textContent = '';
+      document.getElementById('btn-login').focus();
+    });
+  });
 });

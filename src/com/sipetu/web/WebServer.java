@@ -1,5 +1,8 @@
 package com.sipetu.web;
 
+import com.sipetu.exception.EnrollGagalException;
+import com.sipetu.exception.StatusTidakValidException;
+import com.sipetu.exception.TugasTidakDitemukanException;
 import com.sipetu.model.*;
 import com.sipetu.service.*;
 import com.sun.net.httpserver.HttpExchange;
@@ -92,11 +95,16 @@ public class WebServer {
 
         if ("/api/enroll".equals(path) && "POST".equals(method)) {
             Map<String, String> body = readJsonBody(ex);
-            int res = kelasService.enroll(user.getId(), body.get("kodeEnroll"));
-            switch (res) {
-                case KelasService.ENROLL_OK -> sendJson(ex, 200, Map.of("status", "ok", "message", "Berhasil bergabung ke kelas"));
-                case KelasService.ENROLL_ALREADY -> sendJson(ex, 409, Map.of("error", "Sudah bergabung di kelas ini"));
-                default -> sendJson(ex, 404, Map.of("error", "Kode enroll tidak valid"));
+            try {
+                kelasService.enroll(user.getId(), body.get("kodeEnroll"));
+                sendJson(ex, 200, Map.of("status", "ok", "message", "Berhasil bergabung ke kelas"));
+            } catch (EnrollGagalException e) {
+                int code = switch (e.getAlasan()) {
+                    case SUDAH_TERDAFTAR -> 409;
+                    case KODE_KOSONG -> 400;
+                    case KODE_TIDAK_DITEMUKAN, USER_TIDAK_DITEMUKAN -> 404;
+                };
+                sendJson(ex, code, Map.of("error", e.getMessage()));
             }
             return;
         }
@@ -266,29 +274,17 @@ public class WebServer {
             String rest = path.substring("/api/tasks/personal/".length());
             if (rest.endsWith("/status") && ("POST".equals(method) || "PATCH".equals(method))) {
                 Long id = parseId(rest.substring(0, rest.length() - "/status".length()));
-                Map<String, String> body = readJsonBody(ex);
-                if (id != null && tugasService.setStatus(id, user.getId(), body.get("status"), body.get("keterangan"))) {
-                    sendJson(ex, 200, Map.of("status", "ok"));
-                } else {
-                    sendJson(ex, 404, Map.of("error", "Tugas tidak ditemukan"));
-                }
+                handleTaskStatus(ex, id, user);
                 return;
             }
             Long id = parseId(rest);
             if (id == null) { sendJson(ex, 400, Map.of("error", "ID tidak valid")); return; }
             if ("PUT".equals(method)) {
-                Map<String, String> body = readJsonBody(ex);
-                LocalDate dl = body.get("deadline") != null ? LocalDate.parse(body.get("deadline")) : null;
-                Priority pr = body.get("priority") != null ? Priority.valueOf(body.get("priority")) : null;
-                Tugas t = tugasService.update(id, body.get("title"), body.get("deskripsi"), body.get("subject"),
-                        dl, pr, body.get("tempatPengumpulan"), body.get("formatDokumen"));
-                if (t == null) { sendJson(ex, 404, Map.of("error", "Tugas tidak ditemukan")); return; }
-                sendJson(ex, 200, tugasToMap(t, user));
+                handleTaskUpdate(ex, id, user);
                 return;
             }
             if ("DELETE".equals(method)) {
-                if (tugasService.delete(id)) { sendEmpty(ex, 204); return; }
-                sendJson(ex, 404, Map.of("error", "Tugas tidak ditemukan"));
+                handleTaskDelete(ex, id);
                 return;
             }
         }
@@ -360,12 +356,7 @@ public class WebServer {
             String rest = path.substring("/api/tasks/".length());
             if (rest.endsWith("/status") && ("POST".equals(method) || "PATCH".equals(method))) {
                 Long id = parseId(rest.substring(0, rest.length() - "/status".length()));
-                Map<String, String> body = readJsonBody(ex);
-                if (id != null && tugasService.setStatus(id, user.getId(), body.get("status"), body.get("keterangan"))) {
-                    sendJson(ex, 200, Map.of("status", "ok"));
-                } else {
-                    sendJson(ex, 404, Map.of("error", "Tugas tidak ditemukan"));
-                }
+                handleTaskStatus(ex, id, user);
                 return;
             }
             if (rest.endsWith("/stats") && "GET".equals(method)) {
@@ -381,24 +372,55 @@ public class WebServer {
             if (id == null) { sendJson(ex, 400, Map.of("error", "ID tidak valid")); return; }
             if ("PUT".equals(method)) {
                 if (!user.canManageSharedTasks()) { sendJson(ex, 403, Map.of("error", "Akses ditolak")); return; }
-                Map<String, String> body = readJsonBody(ex);
-                LocalDate dl = body.get("deadline") != null ? LocalDate.parse(body.get("deadline")) : null;
-                Priority pr = body.get("priority") != null ? Priority.valueOf(body.get("priority")) : null;
-                Tugas t = tugasService.update(id, body.get("title"), body.get("deskripsi"), body.get("subject"),
-                        dl, pr, body.get("tempatPengumpulan"), body.get("formatDokumen"));
-                if (t == null) { sendJson(ex, 404, Map.of("error", "Tugas tidak ditemukan")); return; }
-                sendJson(ex, 200, tugasToMap(t, user));
+                handleTaskUpdate(ex, id, user);
                 return;
             }
             if ("DELETE".equals(method)) {
                 if (!user.canManageSharedTasks()) { sendJson(ex, 403, Map.of("error", "Akses ditolak")); return; }
-                if (tugasService.delete(id)) { sendEmpty(ex, 204); return; }
-                sendJson(ex, 404, Map.of("error", "Tugas tidak ditemukan"));
+                handleTaskDelete(ex, id);
                 return;
             }
         }
 
         sendJson(ex, 404, Map.of("error", "Endpoint tugas tidak ditemukan"));
+    }
+
+    private void handleTaskStatus(HttpExchange ex, Long id, User user) throws IOException {
+        if (id == null) {
+            sendJson(ex, 400, Map.of("error", "ID tidak valid"));
+            return;
+        }
+        Map<String, String> body = readJsonBody(ex);
+        try {
+            tugasService.setStatus(id, user.getId(), body.get("status"), body.get("keterangan"));
+            sendJson(ex, 200, Map.of("status", "ok"));
+        } catch (TugasTidakDitemukanException e) {
+            sendJson(ex, 404, Map.of("error", e.getMessage()));
+        } catch (StatusTidakValidException e) {
+            sendJson(ex, 400, Map.of("error", e.getMessage()));
+        }
+    }
+
+    private void handleTaskUpdate(HttpExchange ex, Long id, User user) throws IOException {
+        Map<String, String> body = readJsonBody(ex);
+        LocalDate dl = body.get("deadline") != null ? LocalDate.parse(body.get("deadline")) : null;
+        Priority pr = body.get("priority") != null ? Priority.valueOf(body.get("priority")) : null;
+        try {
+            Tugas t = tugasService.update(id, body.get("title"), body.get("deskripsi"), body.get("subject"),
+                    dl, pr, body.get("tempatPengumpulan"), body.get("formatDokumen"));
+            sendJson(ex, 200, tugasToMap(t, user));
+        } catch (TugasTidakDitemukanException e) {
+            sendJson(ex, 404, Map.of("error", e.getMessage()));
+        }
+    }
+
+    private void handleTaskDelete(HttpExchange ex, Long id) throws IOException {
+        try {
+            tugasService.delete(id);
+            sendEmpty(ex, 204);
+        } catch (TugasTidakDitemukanException e) {
+            sendJson(ex, 404, Map.of("error", e.getMessage()));
+        }
     }
 
     private Map<String, Object> kelasToMap(Kelas k) {

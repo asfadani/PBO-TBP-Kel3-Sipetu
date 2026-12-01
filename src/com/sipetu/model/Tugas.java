@@ -3,6 +3,7 @@ package com.sipetu.model;
 import java.io.Serializable;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 
 public class Tugas implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -30,10 +31,16 @@ public class Tugas implements Serializable {
     }
 
     public long daysUntilDeadline() {
+        if (deadline == null) {
+            throw new IllegalStateException("Deadline tugas belum diatur");
+        }
         return ChronoUnit.DAYS.between(LocalDate.now(), deadline);
     }
 
     public boolean isOverdue() {
+        if (deadline == null) {
+            return false;
+        }
         return !done && deadline.isBefore(LocalDate.now());
     }
 
@@ -88,4 +95,16 @@ public class Tugas implements Serializable {
 
     public String getFormatDokumen() { return formatDokumen; }
     public void setFormatDokumen(String formatDokumen) { this.formatDokumen = formatDokumen; }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Tugas other)) return false;
+        return id != null && Objects.equals(id, other.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(id);
+    }
 }
