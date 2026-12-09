@@ -1,5 +1,7 @@
 package com.sipetu.service;
 
+import com.sipetu.exception.StatusTidakValidException;
+import com.sipetu.exception.TugasTidakDitemukanException;
 import com.sipetu.model.*;
 import com.sipetu.repository.DataStore;
 
@@ -37,10 +39,18 @@ public class TugasService {
         return t;
     }
 
+    public synchronized Tugas ambilById(Long id) throws TugasTidakDitemukanException {
+        if (id == null) {
+            throw new TugasTidakDitemukanException(null);
+        }
+        return Optional.ofNullable(store.getTasks().get(id))
+                .orElseThrow(() -> new TugasTidakDitemukanException(id));
+    }
+
     public synchronized Tugas update(Long id, String title, String deskripsi, String subject, LocalDate deadline,
-                                     Priority priority, String tempatPengumpulan, String formatDokumen) {
-        Tugas t = store.getTasks().get(id);
-        if (t == null) return null;
+                                     Priority priority, String tempatPengumpulan, String formatDokumen)
+            throws TugasTidakDitemukanException {
+        Tugas t = ambilById(id);
         if (title != null && !title.isBlank()) t.setTitle(title);
         if (deskripsi != null) t.setDeskripsi(deskripsi);
         if (subject != null && !subject.isBlank()) t.setSubject(subject);
@@ -52,24 +62,24 @@ public class TugasService {
         return t;
     }
 
-    public synchronized boolean delete(Long id) {
-        boolean removed = store.getTasks().remove(id) != null;
-        if (removed) {
-            store.getDetails().values().removeIf(d -> d.getTaskId().equals(id));
-            store.persist();
+    public synchronized void delete(Long id) throws TugasTidakDitemukanException {
+        if (id == null || store.getTasks().remove(id) == null) {
+            throw new TugasTidakDitemukanException(id);
         }
-        return removed;
+        store.getDetails().values().removeIf(d -> d.getTaskId().equals(id));
+        store.persist();
     }
 
     public synchronized Tugas findById(Long id) {
-        return store.getTasks().get(id);
+        return id == null ? null : store.getTasks().get(id);
     }
 
     public synchronized List<Tugas> findSharedByKelasIds(List<Long> kelasIds) {
         if (kelasIds == null || kelasIds.isEmpty()) return List.of();
+        Set<Long> idSet = new HashSet<>(kelasIds);
         List<Tugas> result = new ArrayList<>();
         for (Tugas t : store.getTasks().values()) {
-            if (t.getJenis() == Tugas.JenisTugas.BERSAMA && t.getKelasId() != null && kelasIds.contains(t.getKelasId())) {
+            if (t.getJenis() == Tugas.JenisTugas.BERSAMA && t.getKelasId() != null && idSet.contains(t.getKelasId())) {
                 result.add(t);
             }
         }
@@ -77,6 +87,7 @@ public class TugasService {
     }
 
     public synchronized List<Tugas> findPersonalByUser(Long userId) {
+        if (userId == null) return List.of();
         List<Tugas> result = new ArrayList<>();
         for (Tugas t : store.getTasks().values()) {
             if (t.getJenis() == Tugas.JenisTugas.PRIBADI && userId.equals(t.getPemilikId())) {
@@ -86,10 +97,10 @@ public class TugasService {
         return result;
     }
 
-    public synchronized boolean setStatus(Long taskId, Long userId, String status, String keterangan) {
-        Tugas t = store.getTasks().get(taskId);
-        if (t == null) return false;
-        String normStatus = "SELESAI".equalsIgnoreCase(status) ? "SELESAI" : "BELUM";
+    public synchronized void setStatus(Long taskId, Long userId, String status, String keterangan)
+            throws TugasTidakDitemukanException, StatusTidakValidException {
+        Tugas t = ambilById(taskId);
+        String normStatus = normalisasiStatus(status);
         if (t.getJenis() == Tugas.JenisTugas.PRIBADI) {
             t.setDone("SELESAI".equals(normStatus));
         }
@@ -104,7 +115,17 @@ public class TugasService {
             existing.setUpdatedAt(LocalDateTime.now());
         }
         store.persist();
-        return true;
+    }
+
+    private String normalisasiStatus(String status) throws StatusTidakValidException {
+        if (status == null || status.isBlank()) {
+            throw new StatusTidakValidException(status);
+        }
+        String upper = status.trim().toUpperCase(Locale.ROOT);
+        if (!"SELESAI".equals(upper) && !"BELUM".equals(upper)) {
+            throw new StatusTidakValidException(status);
+        }
+        return upper;
     }
 
     private DetailTugas findDetail(Long taskId, Long studentId) {

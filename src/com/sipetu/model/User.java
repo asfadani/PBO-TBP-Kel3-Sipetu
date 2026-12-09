@@ -1,6 +1,7 @@
 package com.sipetu.model;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 /**
  * Abstract base class for all system users (Inheritance & Polymorphism).
@@ -34,4 +35,16 @@ public abstract class User implements Serializable {
 
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof User other)) return false;
+        return id != null && Objects.equals(id, other.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(id);
+    }
 }

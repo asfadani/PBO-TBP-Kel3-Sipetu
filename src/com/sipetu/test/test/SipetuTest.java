@@ -1,5 +1,8 @@
 package com.sipetu.test;
 
+import com.sipetu.exception.EnrollGagalException;
+import com.sipetu.exception.SipetuException;
+import com.sipetu.exception.TugasTidakDitemukanException;
 import com.sipetu.model.*;
 import com.sipetu.repository.DataStore;
 import com.sipetu.service.*;
@@ -17,7 +20,7 @@ public class SipetuTest {
         if (!kondisi) throw new AssertionError("GAGAL: " + pesan);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws SipetuException {
         File f = new File("data/sipetu.dat");
         if (f.exists()) f.delete();
 
@@ -48,9 +51,15 @@ public class SipetuTest {
         // 3. Uji Enroll Kelas (Berhasil & Gagal)
         User sekr = auth.getUserByToken(tokenSekr);
         User pelajar = auth.getUserByToken(auth.login("pelajar", "pelajar123"));
-        cek(kelasSvc.enroll(sekr.getId(), "sipt-abc123") == KelasService.ENROLL_OK, "Enroll sekretaris valid harus berhasil");
-        cek(kelasSvc.enroll(pelajar.getId(), "SIPT-ABC123") == KelasService.ENROLL_OK, "Enroll pelajar valid harus berhasil");
-        cek(kelasSvc.enroll(pelajar.getId(), "SALAH-999") == KelasService.ENROLL_NOT_FOUND, "Enroll kode invalid harus gagal");
+        cek(kelasSvc.enroll(sekr.getId(), "sipt-abc123") != null, "Enroll sekretaris valid harus berhasil");
+        cek(kelasSvc.enroll(pelajar.getId(), "SIPT-ABC123") != null, "Enroll pelajar valid harus berhasil");
+        boolean errEnroll = false;
+        try {
+            kelasSvc.enroll(pelajar.getId(), "SALAH-999");
+        } catch (EnrollGagalException e) {
+            errEnroll = e.getAlasan() == EnrollGagalException.Alasan.KODE_TIDAK_DITEMUKAN;
+        }
+        cek(errEnroll, "Enroll kode invalid harus gagal dengan EnrollGagalException");
 
         // 4. Uji Tugas Bersama, Isolasi Kelas, dan Progres X/Y
         Kelas k1 = admin.listKelas().get(0);
@@ -64,7 +73,13 @@ public class SipetuTest {
         cek(visible.size() == 1 && visible.get(0).getId().equals(t1.getId()), "Pelajar hanya melihat tugas kelasnya");
 
         tugasSvc.setStatus(t1.getId(), pelajar.getId(), "SELESAI", "Sudah kumpul");
-        cek(!tugasSvc.setStatus(9999L, pelajar.getId(), "SELESAI", ""), "Set status tugas yang tidak ada harus gagal");
+        boolean errTugas = false;
+        try {
+            tugasSvc.setStatus(9999L, pelajar.getId(), "SELESAI", "");
+        } catch (TugasTidakDitemukanException e) {
+            errTugas = true;
+        }
+        cek(errTugas, "Set status tugas yang tidak ada harus melempar TugasTidakDitemukanException");
         cek(tugasSvc.countStatus(t1.getId(), "SELESAI") == 1, "Jumlah selesai harus 1");
         cek(kelasSvc.countPelajarByClassId(k1.getId()) == 2, "Total anggota kelas (pelajar + sekretaris) harus 2");
 

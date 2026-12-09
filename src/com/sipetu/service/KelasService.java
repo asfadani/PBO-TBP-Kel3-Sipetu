@@ -1,44 +1,53 @@
 package com.sipetu.service;
 
+import com.sipetu.exception.EnrollGagalException;
 import com.sipetu.model.*;
 import com.sipetu.repository.DataStore;
 
 import java.util.*;
 
 public class KelasService {
-    public static final int ENROLL_OK = 0;
-    public static final int ENROLL_NOT_FOUND = 1;
-    public static final int ENROLL_ALREADY = 2;
-
     private final DataStore store;
 
     public KelasService(DataStore store) {
         this.store = store;
     }
 
-    public synchronized int enroll(Long userId, String kodeEnroll) {
-        if (kodeEnroll == null || kodeEnroll.isBlank()) return ENROLL_NOT_FOUND;
+    public synchronized EnrollmentKelas enroll(Long userId, String kodeEnroll) throws EnrollGagalException {
+        if (userId == null || !store.getUsers().containsKey(userId)) {
+            throw new EnrollGagalException(kodeEnroll, EnrollGagalException.Alasan.USER_TIDAK_DITEMUKAN,
+                    "Pengguna tidak ditemukan");
+        }
+        if (kodeEnroll == null || kodeEnroll.isBlank()) {
+            throw new EnrollGagalException(kodeEnroll, EnrollGagalException.Alasan.KODE_KOSONG,
+                    "Kode enroll tidak boleh kosong");
+        }
         String cleanKode = kodeEnroll.trim();
-        Kelas target = null;
-        for (Kelas k : store.getClasses().values()) {
-            if (k.getKodeEnroll().equalsIgnoreCase(cleanKode)) {
-                target = k;
-                break;
-            }
-        }
-        if (target == null) return ENROLL_NOT_FOUND;
+        Kelas target = cariKelasByKode(cleanKode)
+                .orElseThrow(() -> new EnrollGagalException(cleanKode,
+                        EnrollGagalException.Alasan.KODE_TIDAK_DITEMUKAN,
+                        "Kode enroll '" + cleanKode + "' tidak ditemukan"));
 
-        for (EnrollmentKelas e : store.getEnrollments().values()) {
-            if (e.getClassId().equals(target.getId()) && e.getUserId().equals(userId)) {
-                return ENROLL_ALREADY;
-            }
+        if (sudahTerdaftar(target.getId(), userId)) {
+            throw new EnrollGagalException(cleanKode, EnrollGagalException.Alasan.SUDAH_TERDAFTAR,
+                    "Pengguna sudah terdaftar di kelas " + target.getNama());
         }
 
-        // Single-class enrollment per PRD: replace any previous enrollment if switching class, or keep simple
         EnrollmentKelas enrollment = new EnrollmentKelas(store.nextEnrollId(), target.getId(), userId);
         store.getEnrollments().put(enrollment.getId(), enrollment);
         store.persist();
-        return ENROLL_OK;
+        return enrollment;
+    }
+
+    private Optional<Kelas> cariKelasByKode(String cleanKode) {
+        return store.getClasses().values().stream()
+                .filter(k -> k.getKodeEnroll().equalsIgnoreCase(cleanKode))
+                .findFirst();
+    }
+
+    private boolean sudahTerdaftar(Long classId, Long userId) {
+        return store.getEnrollments().values().stream()
+                .anyMatch(e -> e.getClassId().equals(classId) && e.getUserId().equals(userId));
     }
 
     public synchronized List<Kelas> findByUserId(Long userId) {

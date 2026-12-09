@@ -1,6 +1,7 @@
 package com.sipetu.model;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 public class Kelas implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -39,4 +40,16 @@ public class Kelas implements Serializable {
 
     public Long getAdminId() { return adminId; }
     public void setAdminId(Long adminId) { this.adminId = adminId; }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Kelas other)) return false;
+        return id != null && Objects.equals(id, other.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(id);
+    }
 }
